@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { FileSearch, Search, TrendingUp, Clock, CheckCircle, AlertCircle, Filter, ArrowRight } from 'lucide-react';
+import { FileSearch, Search, TrendingUp, Clock, CheckCircle, AlertCircle, Filter, ArrowRight, ExternalLink } from 'lucide-react';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { Button } from '../components/shared/Button';
 import { PageLoader } from '../components/shared/LoadingStates';
 import { useAuth } from '../context/AuthContext';
-import type { Contract, AuditStatus } from '../types';
+import type { Contract, AuditStatus, UserStats } from '../types';
 import { AuditStatus as AuditStatusEnum } from '../types';
-import { mockContracts } from '../services/mockData';
+import { getUserContracts, getUserStats } from '../services/auditService';
 import { formatDateTime } from '../utils/formatters';
 import clsx from 'clsx';
 
@@ -17,13 +17,41 @@ export function UserDashboard() {
     const [loading, setLoading] = useState(true);
     const [selectedStatus, setSelectedStatus] = useState<AuditStatus | 'all'>('all');
     const [searchQuery, setSearchQuery] = useState('');
+    const [stats, setStats] = useState<UserStats>({
+        totalSubmissions: 0,
+        pendingAudits: 0,
+        completedAudits: 0,
+        totalSpent: '0'
+    });
 
     useEffect(() => {
-        setTimeout(() => {
-            setContracts(mockContracts);
-            setLoading(false);
-        }, 1000);
-    }, []);
+        const fetchData = async () => {
+            if (!user?.address) return;
+
+            try {
+                setLoading(true);
+                // Fetch user contracts and stats in parallel
+                const [contractsRes, statsRes] = await Promise.all([
+                    getUserContracts(user.address, {}, undefined, 1, 100),
+                    getUserStats(user.address)
+                ]);
+
+                if (contractsRes.data) {
+                    setContracts(contractsRes.data);
+                }
+
+                if (statsRes.data) {
+                    setStats(statsRes.data);
+                }
+            } catch (error) {
+                console.error('Failed to fetch dashboard data:', error);
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchData();
+    }, [user]);
 
     const filteredContracts = contracts.filter(contract => {
         const matchesStatus = selectedStatus === 'all' || contract.status === selectedStatus;
@@ -31,11 +59,11 @@ export function UserDashboard() {
         return matchesStatus && matchesSearch;
     });
 
-    const stats = {
-        total: contracts.length,
-        pending: contracts.filter(c => c.status === AuditStatusEnum.Pending).length,
+    const displayStats = {
+        total: stats.totalSubmissions,
+        pending: stats.pendingAudits,
         inProgress: contracts.filter(c => c.status === AuditStatusEnum.InProgress).length,
-        completed: contracts.filter(c => c.status === AuditStatusEnum.Completed).length,
+        completed: stats.completedAudits,
     };
 
     if (loading) {
@@ -60,7 +88,7 @@ export function UserDashboard() {
                     {[
                         {
                             label: 'Total Submissions',
-                            value: stats.total,
+                            value: displayStats.total,
                             icon: TrendingUp,
                             gradient: 'from-blue-500 to-blue-600',
                             bg: 'bg-blue-50',
@@ -68,7 +96,7 @@ export function UserDashboard() {
                         },
                         {
                             label: 'Pending Review',
-                            value: stats.pending,
+                            value: displayStats.pending,
                             icon: Clock,
                             gradient: 'from-amber-500 to-amber-600',
                             bg: 'bg-amber-50',
@@ -76,7 +104,7 @@ export function UserDashboard() {
                         },
                         {
                             label: 'In Progress',
-                            value: stats.inProgress,
+                            value: displayStats.inProgress,
                             icon: AlertCircle,
                             gradient: 'from-orange-500 to-orange-600',
                             bg: 'bg-orange-50',
@@ -84,7 +112,7 @@ export function UserDashboard() {
                         },
                         {
                             label: 'Completed',
-                            value: stats.completed,
+                            value: displayStats.completed,
                             icon: CheckCircle,
                             gradient: 'from-green-500 to-green-600',
                             bg: 'bg-green-50',
@@ -125,10 +153,10 @@ export function UserDashboard() {
                         {/* Status Filters */}
                         <div className="flex flex-wrap gap-3">
                             {[
-                                { value: 'all', label: 'All', count: stats.total },
-                                { value: AuditStatusEnum.Pending, label: 'Pending', count: stats.pending },
-                                { value: AuditStatusEnum.InProgress, label: 'In Progress', count: stats.inProgress },
-                                { value: AuditStatusEnum.Completed, label: 'Completed', count: stats.completed },
+                                { value: 'all', label: 'All', count: displayStats.total },
+                                { value: AuditStatusEnum.Pending, label: 'Pending', count: displayStats.pending },
+                                { value: AuditStatusEnum.InProgress, label: 'In Progress', count: displayStats.inProgress },
+                                { value: AuditStatusEnum.Completed, label: 'Completed', count: displayStats.completed },
                             ].map((filter) => (
                                 <button
                                     key={filter.value}

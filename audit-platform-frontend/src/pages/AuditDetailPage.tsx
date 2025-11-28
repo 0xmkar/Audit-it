@@ -7,7 +7,7 @@ import { CodeViewer } from '../components/shared/CodeViewer';
 import { SeverityChart } from '../components/shared/SeverityChart';
 import { PageLoader } from '../components/shared/LoadingStates';
 import type { Contract, AuditReport } from '../types';
-import { getMockContractById, mockAuditReport } from '../services/mockData';
+import { getContractById, getAuditReport } from '../services/auditService';
 import { formatDateTime, formatCurrency, truncateAddress } from '../utils/formatters';
 import { BUG_SEVERITY_LABELS } from '../utils/constants';
 import toast from 'react-hot-toast';
@@ -21,16 +21,31 @@ export function AuditDetailPage() {
     const [unlocking, setUnlocking] = useState(false);
 
     useEffect(() => {
-        setTimeout(() => {
-            const foundContract = getMockContractById(id!);
-            if (foundContract) {
-                setContract(foundContract);
-                if (foundContract.status === 'completed') {
-                    setReport(mockAuditReport);
+        const fetchDetails = async () => {
+            if (!id) return;
+            try {
+                setLoading(true);
+                const contractRes = await getContractById(id);
+                if (contractRes.success && contractRes.data) {
+                    setContract(contractRes.data);
+
+                    // If contract has a report, fetch it
+                    if (contractRes.data.reportId) {
+                        const reportRes = await getAuditReport(contractRes.data.reportId);
+                        if (reportRes.success && reportRes.data) {
+                            setReport(reportRes.data);
+                        }
+                    }
                 }
+            } catch (error) {
+                console.error("Failed to fetch audit details:", error);
+                toast.error("Failed to load audit details");
+            } finally {
+                setLoading(false);
             }
-            setLoading(false);
-        }, 1000);
+        };
+
+        fetchDetails();
     }, [id]);
 
     const handleUnlockReport = async () => {

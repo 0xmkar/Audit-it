@@ -50,6 +50,10 @@ export interface Contract {
     auditorId?: string;
     fileName?: string;
     fileSize?: number;
+    ual?: string; // DKG Universal Asset Locator
+    explorerUrl?: string; // DKG explorer link
+    operationId?: string; // For tracking async DKG publishing
+    reportId?: string; // ID of the associated report if completed
 }
 
 // Bug finding
@@ -109,6 +113,9 @@ export interface AuditReport {
 
     publishedAt: string;
     isPurchased: boolean; // Whether current user has purchased access
+    ual?: string; // DKG Universal Asset Locator
+    explorerUrl?: string; // DKG explorer link
+    operationId?: string; // For tracking async DKG publishing
 }
 
 // Payment types
@@ -222,3 +229,27 @@ export interface TableColumn<T> {
     render?: (value: any, row: T) => React.ReactNode;
     className?: string;
 }
+
+// DKG Publishing Status
+export type PublishingStatus = 'publishing' | 'completed' | 'failed';
+
+export interface OperationStatus {
+    status: PublishingStatus;
+    message?: string;
+    ual?: string;
+    datasetRoot?: string;
+    data?: any;
+}
+
+export interface ContractSubmissionResponse {
+    id: string;
+    operationId: string;
+    status: PublishingStatus;
+}
+
+export interface ReportPublishResponse {
+    id: string;
+    operationId: string;
+    status: PublishingStatus;
+}
+

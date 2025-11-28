@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Upload, FileCode, X, Check, AlertCircle, Sparkles } from 'lucide-react';
+import { Upload, FileCode, X, Check, AlertCircle, Sparkles, ExternalLink, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAccount } from 'wagmi';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
@@ -12,15 +12,21 @@ import { contractSubmissionSchema, ContractSubmissionSchema } from '../utils/val
 import { BLOCKCHAIN_OPTIONS, URGENCY_OPTIONS, SUPPORTED_FILE_EXTENSIONS, UPLOAD_MAX_SIZE } from '../utils/constants';
 import { validateFile } from '../utils/validators';
 import { formatFileSize, getFileExtension } from '../utils/formatters';
+import { submitContract, pollContractPublishing } from '../services/auditService';
+import { formatPollingProgress } from '../utils/polling';
 import clsx from 'clsx';
 
 export function SubmissionPage() {
     const navigate = useNavigate();
-    const { isConnected } = useAccount();
+    const { isConnected, address } = useAccount();
     const [uploadedFile, setUploadedFile] = useState<File | null>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isPublishing, setIsPublishing] = useState(false);
+    const [publishingProgress, setPublishingProgress] = useState('');
+    const [publishedUAL, setPublishedUAL] = useState<string | null>(null);
+    const [explorerUrl, setExplorerUrl] = useState<string | null>(null);
 
     const {
         register,
@@ -88,21 +94,69 @@ export function SubmissionPage() {
     }, [handleFileUpload]);
 
     const onSubmit = async (data: ContractSubmissionSchema) => {
-        if (!isConnected) {
+        if (!isConnected || !address) {
             toast.error('Please connect your wallet first');
             return;
         }
 
         setIsSubmitting(true);
+        setPublishedUAL(null);
+        setExplorerUrl(null);
 
         try {
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            toast.success('Contract submitted successfully!');
-            navigate('/dashboard');
-        } catch (error) {
-            toast.error('Failed to submit contract. Please try again.');
+            // Submit contract
+            const submissionData = {
+                ...data,
+                userId: address,
+                submittedBy: address,
+                fileName: uploadedFile?.name,
+                fileSize: uploadedFile?.size,
+            };
+
+            const response = await submitContract(submissionData);
+
+            if (!response.success || !response.data) {
+                throw new Error(response.error || 'Failed to submit contract');
+            }
+
+            const { operationId } = response.data;
+            toast.success('Contract submitted! Publishing to DKG...');
+
+            setIsSubmitting(false);
+            setIsPublishing(true);
+
+            // Poll for DKG publishing completion
+            const pollingResult = await pollContractPublishing(
+                operationId,
+                (attempt) => {
+                    setPublishingProgress(formatPollingProgress(attempt));
+                }
+            );
+
+            if (!pollingResult.success || !pollingResult.data) {
+                throw new Error(pollingResult.error || 'DKG publishing failed');
+            }
+
+            const { ual, data: contractData } = pollingResult.data;
+
+            if (ual) {
+                setPublishedUAL(ual);
+                setExplorerUrl(`https://dkg-testnet.origintrail.io/explore?ual=${encodeURIComponent(ual)}`);
+            }
+
+            toast.success('Contract published to DKG successfully!');
+
+            // Wait a moment to show the UAL before navigating
+            setTimeout(() => {
+                navigate('/dashboard');
+            }, 3000);
+        } catch (error: any) {
+            console.error('Submission error:', error);
+            toast.error(error.message || 'Failed to submit contract. Please try again.');
         } finally {
             setIsSubmitting(false);
+            setIsPublishing(false);
+            setPublishingProgress('');
         }
     };
 
@@ -322,24 +376,71 @@ export function SubmissionPage() {
                         </div>
                     </div>
 
+                    {/* Publishing Progress */}
+                    {isPublishing && (
+                        <div className="card-modern animate-slide-up bg-blue-50 border-2 border-blue-200">
+                            <div className="flex items-center gap-4">
+                                <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+                                <div className="flex-1">
+                                    <h3 className="font-bold text-blue-900 mb-1">Publishing to DKG</h3>
+                                    <p className="text-sm text-blue-700">{publishingProgress}</p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Success with UAL */}
+                    {publishedUAL && explorerUrl && (
+                        <div className="card-modern animate-slide-up bg-green-50 border-2 border-green-200">
+                            <div className="flex items-center gap-3 mb-4">
+                                <div className="w-12 h-12 rounded-2xl bg-green-500 flex items-center justify-center">
+                                    <Check className="w-6 h-6 text-white" />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-green-900">Published Successfully!</h3>
+                                    <p className="text-sm text-green-700">Your contract is now on the DKG</p>
+                                </div>
+                            </div>
+                            <div className="bg-white rounded-xl p-4 border border-green-200">
+                                <p className="text-xs font-semibold text-gray-500 mb-2">Universal Asset Locator (UAL)</p>
+                                <p className="text-sm font-mono text-gray-900 break-all mb-3">{publishedUAL}</p>
+                                <a
+                                    href={explorerUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn-outline !py-2 !px-4 inline-flex items-center gap-2"
+                                >
+                                    <ExternalLink className="w-4 h-4" />
+                                    View on DKG Explorer
+                                </a>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Submit Button */}
                     <div className="flex justify-end gap-4 animate-slide-up" style={{ animationDelay: '0.3s' }}>
                         <button
                             type="button"
                             onClick={() => navigate(-1)}
                             className="btn-ghost"
+                            disabled={isSubmitting || isPublishing}
                         >
                             Cancel
                         </button>
                         <button
                             type="submit"
-                            disabled={!codeValue || !isConnected || isSubmitting}
+                            disabled={!codeValue || !isConnected || isSubmitting || isPublishing}
                             className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-none"
                         >
                             {isSubmitting ? (
                                 <span className="flex items-center gap-2">
                                     <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
                                     Submitting...
+                                </span>
+                            ) : isPublishing ? (
+                                <span className="flex items-center gap-2">
+                                    <Loader2 className="w-5 h-5 animate-spin" />
+                                    Publishing to DKG...
                                 </span>
                             ) : (
                                 'Submit for Audit'

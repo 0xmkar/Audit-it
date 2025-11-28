@@ -13,18 +13,53 @@ import type {
     AuditorStats,
     ContractFilters,
     SortConfig,
+    ContractSubmissionResponse,
+    ReportPublishResponse,
+    OperationStatus,
 } from '../types';
+import { pollUntilComplete } from '../utils/polling';
 
 /**
  * Submit a new contract for audit
+ * Returns immediately with operationId for status polling
  */
-export async function submitContract(data: ContractSubmissionForm): Promise<ApiResponse<Contract>> {
+export async function submitContract(
+    data: ContractSubmissionForm & { userId: string; submittedBy: string }
+): Promise<ApiResponse<ContractSubmissionResponse>> {
     try {
         const response = await api.post('/contracts', data);
         return response.data;
     } catch (error) {
         throw new Error(handleApiError(error));
     }
+}
+
+/**
+ * Check contract publishing status
+ */
+export async function checkContractStatus(
+    operationId: string
+): Promise<OperationStatus> {
+    try {
+        const response = await api.get(`/contracts/status/${operationId}`);
+        return response.data;
+    } catch (error) {
+        throw new Error(handleApiError(error));
+    }
+}
+
+/**
+ * Poll contract status until DKG publishing is complete
+ */
+export async function pollContractPublishing(
+    operationId: string,
+    onProgress?: (attempt: number) => void
+): Promise<{ success: boolean; data?: any; error?: string }> {
+    return pollUntilComplete(
+        () => checkContractStatus(operationId),
+        (status) => status.status === 'completed' || status.status === 'failed',
+        { interval: 5000, timeout: 300000, onProgress }
+    );
 }
 
 /**
@@ -132,12 +167,13 @@ export async function getAuditBugs(auditId: string): Promise<ApiResponse<Bug[]>>
 
 /**
  * Publish an audit report
+ * Returns immediately with operationId for status polling
  */
 export async function publishAudit(
     auditId: string,
     price: string,
     summary: string
-): Promise<ApiResponse<AuditReport>> {
+): Promise<ApiResponse<ReportPublishResponse>> {
     try {
         const response = await api.post(`/audits/${auditId}/publish`, {
             price,
@@ -162,11 +198,44 @@ export async function getPublicMetadata(auditId: string): Promise<ApiResponse<Pu
 }
 
 /**
- * Get audit report (includes private data if purchased)
+ * Check report publishing status
  */
-export async function getAuditReport(reportId: string): Promise<ApiResponse<AuditReport>> {
+export async function checkReportStatus(
+    operationId: string
+): Promise<OperationStatus> {
     try {
-        const response = await api.get(`/reports/${reportId}`);
+        const response = await api.get(`/reports/status/${operationId}`);
+        return response.data;
+    } catch (error) {
+        throw new Error(handleApiError(error));
+    }
+}
+
+/**
+ * Poll report status until DKG publishing is complete
+ */
+export async function pollReportPublishing(
+    operationId: string,
+    onProgress?: (attempt: number) => void
+): Promise<{ success: boolean; data?: any; error?: string }> {
+    return pollUntilComplete(
+        () => checkReportStatus(operationId),
+        (status) => status.status === 'completed' || status.status === 'failed',
+        { interval: 5000, timeout: 300000, onProgress }
+    );
+}
+
+/**
+ * Get audit report (includes private data if purchased)
+ * Pass userId to check if user has purchased access
+ */
+export async function getAuditReport(
+    reportId: string,
+    userId?: string
+): Promise<ApiResponse<AuditReport>> {
+    try {
+        const params = userId ? { userId } : {};
+        const response = await api.get(`/reports/${reportId}`, { params });
         return response.data;
     } catch (error) {
         throw new Error(handleApiError(error));

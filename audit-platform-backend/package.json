@@ -1,14 +1,13 @@
 {
-  "name": "buildergraph-backend",
+  "name": "audit-platform-backend",
   "version": "1.0.0",
-  "description": "Backend API for BuilderGraph DKG Integration",
+  "description": "Backend API for Audit Platform with OriginTrail DKG Integration",
   "type": "module",
   "main": "src/index.js",
   "scripts": {
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
-    "setup-db": "node src/scripts/setup-database.js",
-    "test:dkg": "node test-dkg.js"
+    "setup-db": "node src/scripts/setup-database.js"
   },
   "dependencies": {
     "axios": "^1.6.2",
